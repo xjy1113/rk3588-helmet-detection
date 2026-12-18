@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.rknn binary
+*.pt binary
+*.onnx binary
+*.jpg binary
+*.png binary

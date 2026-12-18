@@ -1,0 +1,8 @@
+path: C:/Users/XJY/Desktop/helmet_detection/image_data
+train: train/images
+val: valid/images
+test: test/images
+nc: 2
+names:
+  0: head
+  1: helmet

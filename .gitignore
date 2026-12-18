@@ -1,0 +1,37 @@
+# ===== 数据集（体积大，不上传）=====
+image_data/
+
+# ===== 训练 / 量化中间产物 =====
+yolo_finetune/outputs/*
+!yolo_finetune/outputs/rknn_rk3588_models/
+yolo_finetune/outputs/rknn_rk3588_models/*
+# 仅保留最终部署用的 RK3588 INT8 模型
+!yolo_finetune/outputs/rknn_rk3588_models/helmet_rk3588_i8_normal.rknn
+
+# 训练权重：只保留 best.pt
+yolo_finetune/runs/**/weights/last.pt
+# 官方预训练权重可由 ultralytics 自动下载
+yolo_finetune/yolov8n.pt
+
+# ===== C++ 构建产物 =====
+rk3588_cpp/build/
+build/
+*.o
+*.a
+*.so
+
+# ===== 运行时生成的抓拍证据 =====
+alarm_snaps/
+confirmed_alarms/
+
+# ===== Python / 编辑器 =====
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.vscode/
+.idea/
+*.log
+*.zip
+*.rar
+.DS_Store
+Thumbs.db

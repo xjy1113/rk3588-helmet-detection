@@ -1,0 +1,11 @@
+# 核心训练与验证依赖（注意：请先确保环境中已安装支持 GPU 的 torch 和 torchvision）
+ultralytics>=8.3.0
+opencv-python>=4.8.0
+numpy>=1.23.0
+PyYAML>=6.0
+tqdm>=4.65.0
+
+# ONNX 导出与结构简化验证依赖
+onnx>=1.14.0
+onnxruntime>=1.16.0
+onnxslim>=0.1.31
