@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="734" viewBox="0 0 1280 734" role="img" aria-labelledby="title desc">
+  <title id="title">RK3588 安全帽实时检测与 KS20 异步复核</title>
+  <desc id="desc">摄像头视频经过 RK3588 的 YOLOv8n 检测与多目标跟踪后显示在板端 Web 看板。疑似违规事件经过去重、裁剪和异步排队后，由登临 KS20 的 Qwen3.5 复核。板端收到结果后更新跟踪状态，保存确认违规的图片和记录。</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#0C2233"/><stop offset=".65" stop-color="#0B1728"/><stop offset="1" stop-color="#101C2E"/>
+    </linearGradient>
+    <linearGradient id="device" x2="0" y2="1">
+      <stop stop-color="#F1FBFF"/><stop offset="1" stop-color="#94B6CF"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".9" y2="1">
+      <stop stop-color="#378C9B"/><stop offset=".5" stop-color="#163247"/><stop offset="1" stop-color="#102236"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#7795AD" opacity=".19"/>
+    </pattern>
+    <marker id="mint" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 12 6 0 12 3 6Z" fill="#55DFCB"/>
+    </marker>
+    <marker id="gold" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 12 6 0 12 3 6Z" fill="#FFBD60"/>
+    </marker>
+    <clipPath id="screen"><rect width="204" height="124" rx="8"/></clipPath>
+    <style>
+      text{font-family:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#F2F8FF}
+      .heading{font-size:28px;font-weight:700}
+      .name{font-size:24px;font-weight:700}
+      .body{font-size:20px;fill:#C3D6E5}
+      .small{font-size:18px;fill:#AFC7D9}
+      .teal{fill:#63E8D3}
+      .amber{fill:#FFC270}
+      .frame,.event{fill:none;stroke-width:3.4;stroke-linejoin:round}
+      .frame{stroke:#55DFCB;marker-end:url(#mint)}
+      .event{stroke:#FFBD60;stroke-dasharray:9 6;marker-end:url(#gold)}
+      .icon{fill:none;stroke:#63E8D3;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}
+      .warm{stroke:#FFC270}
+    </style>
+  </defs>
+  <rect width="1280" height="734" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="734" rx="24" fill="url(#dots)"/>
+
+  <!-- Header and line key -->
+  <g transform="translate(37 27)">
+    <path d="M3 29Q3 10 18 7V4Q18 2 21 2H27Q30 2 30 4V7Q45 10 45 29Z" fill="#FFBE57"/>
+    <path d="M17 8 19 21M31 8 29 21" stroke="#AC6925" stroke-width="3" stroke-linecap="round"/>
+    <rect x="0" y="28" width="48" height="7" rx="3" fill="#FFDC87"/>
+  </g>
+  <text x="101" y="61" font-size="32" font-weight="700">安全帽检测与异步复核</text>
+  <path class="frame" d="M823 49H879"/>
+  <text class="body" x="896" y="56">逐帧检测</text>
+  <path class="event" d="M1045 49H1100"/>
+  <text class="body" x="1117" y="56">按事件复核</text>
+  <path d="M36 88H1244" stroke="#30465A"/>
+
+  <!-- Camera -->
+  <g transform="translate(31 159)">
+    <path d="M23 68H6V139H23Z" fill="#7A9BB2"/>
+    <path d="M23 118H62L93 71" stroke="#86A8C2" fill="none" stroke-width="17" stroke-linejoin="round"/>
+    <path d="M23 111H59L89 68" stroke="#D8E9F4" fill="none" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="87" cy="79" r="14" fill="#365B75" stroke="#ABCCDF" stroke-width="5"/>
+    <g transform="rotate(15 99 52)">
+      <rect x="28" y="17" width="135" height="68" rx="16" fill="url(#device)"/>
+      <rect x="34" y="27" width="120" height="4" fill="#FCFFFF" opacity=".7"/>
+      <rect x="118" y="18" width="56" height="68" rx="17" fill="#30495F" stroke="#BBD7E8" stroke-width="4"/>
+      <ellipse cx="147" cy="52" rx="20" ry="26" fill="#0B192A"/>
+      <ellipse cx="147" cy="52" rx="14" ry="18" fill="url(#glass)" stroke="#61E4CF" stroke-width="2.5"/>
+      <ellipse cx="144" cy="46" rx="4" ry="5" fill="#C3F6FF"/>
+      <path d="M16 23 28 7H185L180 21Z" fill="#D6EAF7"/>
+      <path d="M57 58H87M57 66H87" stroke="#66869F" stroke-width="3"/>
+    </g>
+  </g>
+  <g text-anchor="middle">
+    <text class="name" x="127" y="341">PoE 摄像头</text>
+    <text class="body" x="127" y="375">RTSP · H.264</text>
+  </g>
+  <path class="frame" d="M217 251H269"/>
+
+  <!-- RK3588 frame path -->
+  <rect x="276" y="115" width="664" height="297" rx="20" fill="#102C38" stroke="#30736F" stroke-width="2"/>
+  <g class="icon" transform="translate(302 141)">
+    <rect x="3" y="3" width="28" height="28" rx="4"/>
+    <rect x="10" y="10" width="14" height="14" rx="2"/>
+    <path d="M11 0V3M23 0V3M11 31V34M23 31V34M0 11H3M0 23H3M31 11H34M31 23H34"/>
+  </g>
+  <text class="heading" x="350" y="168">RK3588 板端检测</text>
+  <text class="body teal" text-anchor="end" x="915" y="167">C++17  /  RKNN</text>
+  <rect x="299" y="198" width="277" height="190" rx="13" fill="#153B46"/>
+  <rect x="640" y="198" width="277" height="190" rx="13" fill="#153B46"/>
+  <path class="frame" d="M582 251H632"/>
+  <g class="icon" transform="translate(322 228)">
+    <path d="M1 10V1H10M22 1H31V10M31 22V31H22M10 31H1V22"/>
+    <path d="M7 19Q7 10 16 10Q25 10 25 19M6 20H26M16 9V14"/>
+  </g>
+  <text class="name" x="367" y="254">YOLOv8n 初筛</text>
+  <text class="body" x="322" y="300">640 × 640 · INT8</text>
+  <text class="body" x="322" y="336">NPU 推理与定点解码</text>
+  <text class="small teal" x="322" y="369">输出头部位置与类别</text>
+  <g class="icon" transform="translate(663 228)">
+    <rect x="1" y="1" width="22" height="22" rx="4"/>
+    <path d="M29 10H32V32H10V29"/><circle cx="12" cy="12" r="4"/>
+  </g>
+  <text class="name" x="707" y="254">跟踪与去重</text>
+  <text class="body" x="663" y="300">连续帧确认</text>
+  <text class="body" x="663" y="336">轨迹冷却与区域抑制</text>
+  <text class="small teal" x="663" y="369">合并重复告警</text>
+  <path class="frame" d="M941 251H994"/>
+
+  <!-- Event path -->
+  <path class="event" d="M779 413V479"/>
+  <text class="small amber" x="798" y="454">疑似违规</text>
+  <rect x="620" y="486" width="320" height="154" rx="18" fill="#2B2828" stroke="#906239" stroke-width="2"/>
+  <g class="icon warm" transform="translate(644 509)">
+    <rect x="1" y="2" width="34" height="10" rx="3"/>
+    <rect x="1" y="19" width="34" height="10" rx="3"/>
+    <path d="M8 7H11M8 24H11"/>
+  </g>
+  <text class="name" x="694" y="534">板端异步队列</text>
+  <text class="body" x="644" y="579">选取清晰帧，按需裁剪</text>
+  <text class="body" x="644" y="613">JPEG · 最长边 640 px</text>
+  <path class="event" d="M619 564H513"/>
+  <text class="small amber" x="564" y="548" text-anchor="middle">HTTP</text>
+
+  <!-- KS20 accelerator -->
+  <rect x="36" y="486" width="470" height="154" rx="18" fill="#2B2828" stroke="#906239" stroke-width="2"/>
+  <g transform="translate(56 521)">
+    <path d="M0 0H10V90H16M10 12H114V78H10Z" fill="#3C3934" stroke="#FFD186" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M18 79V85H44V79M50 79V85H98V79" stroke="#FFBD60" stroke-width="3" fill="none"/>
+    <g transform="translate(48 45)" fill="#9F733D">
+      <circle r="25" fill="#191E25" stroke="#FFBD60" stroke-width="2"/>
+      <path d="M0 -5Q-14 -12 -5 -20Q7 -22 5 -6M5 0Q12 -14 20 -5Q22 7 6 5M0 5Q14 12 5 20Q-7 22 -5 6M-5 0Q-12 14 -20 5Q-22 -7 -6 -5"/>
+      <circle r="5" fill="#FFCB7D"/>
+    </g>
+    <path d="M85 25V65M93 25V65M101 25V65" stroke="#BC915F" stroke-width="3"/>
+  </g>
+  <text class="name" x="192" y="534">登临 KS20 · 多模态复核</text>
+  <text class="body" x="192" y="579">Qwen3.5-35B-A3B</text>
+  <text class="body" x="192" y="613">GPTQ-Int4 · vLLM</text>
+  <path class="event" d="M271 641V668Q271 687 290 687H948Q970 687 970 665V580Q970 564 986 564H994"/>
+  <rect x="402" y="663" width="422" height="47" rx="14" fill="#0D192A"/>
+  <text class="body amber" text-anchor="middle" x="613" y="694">返回 JSON，板端按轨迹 ID 更新状态</text>
+
+  <!-- Board-hosted Web view -->
+  <rect x="1001" y="115" width="243" height="571" rx="20" fill="#15293E" stroke="#3C576E" stroke-width="2"/>
+  <text class="name" x="1122" y="164" text-anchor="middle">板端 Web 看板</text>
+  <g transform="translate(1020 188)">
+    <g clip-path="url(#screen)">
+      <rect width="204" height="124" fill="#29475C"/>
+      <path d="M0 81H31V34H60V78H99V50H140V12H182V60H204V124H0Z" fill="#365C70"/>
+      <path d="M0 82H204M0 97H204M0 112H204M12 79V124M92 79V124M173 79V124M154 7V76M167 7V76M120 30H204M120 39H204" stroke="#628397" stroke-width="2"/>
+      <path d="M0 125Q5 84 53 85Q99 85 105 125M106 125Q117 88 153 88Q190 88 204 125" fill="#89AEC0"/>
+      <path d="M23 92 42 126M80 92 64 126M132 92 146 126M177 92 165 126" stroke="#FFE197" stroke-width="8"/>
+      <ellipse cx="53" cy="65" rx="20" ry="23" fill="#D6E6EE"/>
+      <path d="M28 57Q29 33 53 33Q77 33 78 57Z" fill="#FFBB50"/>
+      <path d="M26 58H80M53 34V44" stroke="#FFD680" stroke-width="6" stroke-linecap="round"/>
+      <ellipse cx="153" cy="67" rx="19" ry="22" fill="#D6E6EE"/>
+      <path d="M133 68Q126 40 153 40Q180 40 173 68L165 56Q148 64 140 56Z" fill="#18293E"/>
+      <rect x="20" y="24" width="68" height="70" fill="none" stroke="#62F0D2" stroke-width="2.6"/>
+      <rect x="123" y="29" width="61" height="65" fill="none" stroke="#FF967F" stroke-width="2.6"/>
+    </g>
+  </g>
+  <g text-anchor="middle">
+    <text class="body" x="1122" y="353">实时画面与检测框</text>
+    <text class="small" x="1122" y="385">帧率 · 时延 · 告警统计</text>
+    <path d="M1021 415H1224" stroke="#405A71"/>
+    <text class="name" x="1122" y="462">复核结果</text>
+    <text class="body" x="1122" y="548">保存图片与记录</text>
+    <text class="body" x="1122" y="641">抑制本次告警</text>
+  </g>
+  <g class="icon warm" transform="translate(1055 492)">
+    <path d="M13 0 26 23H0Z"/><path d="M13 8V13M13 18V18.5"/>
+  </g>
+  <text class="body amber" x="1094" y="512" font-weight="700">确认违规</text>
+  <g class="icon" transform="translate(1055 583)">
+    <circle cx="13" cy="13" r="12"/><path d="M7 13 11 17 19 9"/>
+  </g>
+  <text class="body teal" x="1094" y="605" font-weight="700">判定合规</text>
+</svg>

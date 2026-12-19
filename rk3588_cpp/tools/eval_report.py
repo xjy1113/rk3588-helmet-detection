@@ -12,7 +12,7 @@
 评测口径（图片级）:
     - 真违规: 标注中至少有 1 个 head（未戴安全帽）
     - YOLO 报警: YOLO 检出至少 1 个 head
-    - 仅 YOLO 报警的图片送大模型复核；YOLO 漏报的图片不在考核范围内（仅作背景信息列出）
+    - 仅 YOLO 报警的图片送大模型复核；未报警图片保留原判，所有有效图片参加两组评测
 """
 
 import csv
@@ -25,7 +25,7 @@ from datetime import datetime
 def read_csv(path):
     if not os.path.exists(path):
         return []
-    with open(path, newline="", encoding="utf-8") as f:
+    with open(path, newline="", encoding="utf-8-sig") as f:
         return list(csv.DictReader(f))
 
 
@@ -59,7 +59,7 @@ def ratio(a, b):
 
 
 def pct(v):
-    return "N/A" if v is None else f"{v * 100:.1f}%"
+    return "N/A" if v is None else f"{v * 100:.2f}%"
 
 
 def percentile(values, p):
@@ -75,6 +75,79 @@ def fmt(v, nd=2, unit=""):
     return "N/A" if v is None else f"{v:.{nd}f}{unit}"
 
 
+def valid_review(r):
+    return bool(r and r["request_ok"] == "1" and r["parse_ok"] == "1"
+                and r.get("llm_violation") in ("0", "1"))
+
+
+def image_metrics(tp, fp, fn, tn):
+    """每张图只计一次。正类为至少一人未戴帽。"""
+    n = tp + fp + fn + tn
+    return dict(tp=tp, fp=fp, fn=fn, tn=tn, alarms=tp + fp,
+                fpr=ratio(fp, fp + tn), fnr=ratio(fn, tp + fn),
+                precision=ratio(tp, tp + fp), recall=ratio(tp, tp + fn),
+                accuracy=ratio(tp + tn, n), error=ratio(fp + fn, n))
+
+
+def relative_drop(before, after):
+    if before is None or after is None:
+        return None
+    return ratio(before - after, before)
+
+
+def image_comparison(m):
+    """从复核前后的四格计数构造完整混淆矩阵。复核缺失时不推测最终结论。"""
+    tp, fp = m["yolo_tp"], m["yolo_fp"]
+    fn, tn = m["gt_pos"] - tp, m["gt_neg"] - fp
+    before = image_metrics(tp, fp, fn, tn)
+    if m["failed"]:
+        after = dict.fromkeys(before)
+    else:
+        # YOLO 未报警的图保持原判。复核否决分别把 TP 移到 FN、FP 移到 TN。
+        after = image_metrics(m["kept"], m["leaked"],
+                              fn + m["dropped"], tn + m["filtered"])
+    m["yolo"], m["cascade"] = before, after
+    m["fpr_drop"] = relative_drop(before["fpr"], after["fpr"])
+    m["alarm_reduction"] = relative_drop(before["alarms"], after["alarms"])
+
+
+def comparison_table(name, m):
+    a, b = m["yolo"], m["cascade"]
+    lines = [
+        f"## {name}\n",
+        f"共 {m['n_images']:,} 张，标注违规 {m['gt_pos']:,} 张，合规 {m['gt_neg']:,} 张。"
+        f"复核完成 {m['reviewed']}/{m['yolo_alarm']} 张。\n",
+    ]
+    if m["failed"]:
+        lines.append(f"> {m['failed']} 张报警图缺少有效复核结果，暂不计算本组协同指标和降幅。\n")
+    else:
+        drop = pct(m["fpr_drop"])
+        lines.append(f"**误报率相对降幅为 {drop}**。复核过滤了 {m['filtered']} 张误报，"
+                     f"新增 {m['dropped']} 张漏报。\n")
+    lines.extend(["| 图片级指标 | 仅 YOLO | YOLO + 大模型 | 变化（协同 − YOLO） |",
+                  "|:---|---:|---:|---:|"])
+    for key, label in [
+        ("alarms", "报警数"), ("tp", "正确报警 TP"), ("fp", "误报 FP"),
+        ("fn", "漏报 FN"), ("tn", "正确放行 TN"),
+        ("fpr", "**误报率 FPR**"), ("fnr", "漏报率 FNR"),
+        ("precision", "精确率 Precision"), ("recall", "召回率 Recall"),
+        ("accuracy", "准确率 Accuracy"), ("error", "**总体误判率**"),
+    ]:
+        x, y = a[key], b[key]
+        change = "—"
+        if key in ("alarms", "tp", "fp", "fn", "tn"):
+            if y is not None:
+                change = f"{y - x:+d} 张"
+            left, right = str(x), str(y) if y is not None else "N/A"
+        else:
+            if x is not None and y is not None:
+                change = f"{(y - x) * 100:+.2f} 个百分点"
+            left, right = pct(x), pct(y)
+        lines.append(f"| {label} | {left} | {right} | {change} |")
+    lines.append("")
+    return lines
+
+
 def compute_scope(yolo_rows, llm_map):
     """计算某一评测范围（test / valid / 合并）的全部指标"""
     m = {}
@@ -86,8 +159,6 @@ def compute_scope(yolo_rows, llm_map):
     m["yolo_alarm"] = len(alarms)
     m["yolo_tp"] = sum(1 for r in alarms if to_int(r["gt_head"]) > 0)
     m["yolo_fp"] = m["yolo_alarm"] - m["yolo_tp"]
-    m["yolo_alarm_precision"] = ratio(m["yolo_tp"], m["yolo_alarm"])
-    m["yolo_missed"] = sum(1 for r in yolo_rows if to_int(r["gt_head"]) > 0 and to_int(r["yolo_head"]) == 0)
 
     # 目标级（IoU>=0.5，conf 阈值与线上一致）
     for cls in ("head", "helmet"):
@@ -106,9 +177,11 @@ def compute_scope(yolo_rows, llm_map):
     for r in alarms:
         key = (r["split"], r["image"])
         lr = llm_map.get(key)
-        if lr is None or lr["request_ok"] != "1" or lr["parse_ok"] != "1":
+        if not valid_review(lr):
             failed += 1
             continue
+        if any(lr.get(field) != r[field] for field in ("gt_head", "yolo_head")):
+            raise ValueError(f"{key} 的标签或 YOLO 计数与复核记录不一致，请核对两份 CSV")
         gt_pos = to_int(r["gt_head"]) > 0
         llm_pos = lr["llm_violation"] == "1"
         if gt_pos and llm_pos:
@@ -127,9 +200,9 @@ def compute_scope(yolo_rows, llm_map):
         if llm_u >= 0:
             llm_exact += int(llm_u == gt_u)
             llm_abs_err.append(abs(llm_u - gt_u))
-        yolo_u = to_int(r["yolo_head"])
-        yolo_exact += int(yolo_u == gt_u)
-        yolo_abs_err.append(abs(yolo_u - gt_u))
+            yolo_u = to_int(r["yolo_head"])
+            yolo_exact += int(yolo_u == gt_u)
+            yolo_abs_err.append(abs(yolo_u - gt_u))
 
     reviewed = kept + dropped + filtered + leaked
     m.update(
@@ -139,14 +212,12 @@ def compute_scope(yolo_rows, llm_map):
         dropped=dropped,
         filtered=filtered,
         leaked=leaked,
-        tp_reviewed=kept + dropped,
-        fp_reviewed=filtered + leaked,
+        count_pairs=len(llm_abs_err),
+        missing_dropped=sum(to_int(lr["llm_unhatted"], -1) < 0 for _, lr in killed_samples),
     )
-    m["filter_rate"] = ratio(filtered, filtered + leaked)        # 误报过滤率 = 误报降低比例
-    m["keep_rate"] = ratio(kept, kept + dropped)                  # 真违规保留率
-    m["cascade_precision"] = ratio(kept, kept + leaked)           # 级联报警准确率
-    m["yolo_precision_reviewed"] = ratio(kept + dropped, reviewed)  # 同一批已复核图上的 YOLO 准确率
-    m["alarm_reduction"] = ratio(reviewed - (kept + leaked), reviewed)  # 报警总量下降比例
+    image_comparison(m)
+    m["filter_rate"] = ratio(filtered, filtered + leaked)
+    m["keep_rate"] = ratio(kept, kept + dropped)
     m["llm_count_exact"] = ratio(llm_exact, len(llm_abs_err))
     m["llm_count_mae"] = statistics.mean(llm_abs_err) if llm_abs_err else None
     m["yolo_count_exact"] = ratio(yolo_exact, len(yolo_abs_err))
@@ -165,30 +236,41 @@ def main():
         print(f"[错误] 未找到 {out_dir}/yolo_results.csv，请先运行 helmet_eval")
         sys.exit(1)
 
-    yolo_rows = [r for r in yolo_rows if to_int(r["width"]) > 0]
+    n_raw = len(yolo_rows)
+    yolo_rows = [r for r in yolo_rows if to_int(r["width"]) > 0 and to_int(r["height"]) > 0]
+    if not yolo_rows:
+        sys.exit("没有可评测的图片")
+    seen, alarm_keys = set(), set()
+    for r in yolo_rows:
+        key = (r["split"], r["image"])
+        if key in seen:
+            sys.exit(f"YOLO 记录重复，无法按图评测：{key}")
+        seen.add(key)
+        if any(not (r.get(k) or "").isdigit() for k in ("gt_head", "yolo_head")):
+            sys.exit(f"无效的标注或预测人数：{key}")
+        if int(r["yolo_head"]) > 0:
+            alarm_keys.add(key)
 
     # 同一张图若多次复核（断点续跑/重试），优先取成功记录，其次取最后一条
     llm_map = {}
     for r in llm_rows:
         key = (r["split"], r["image"])
-        ok = r["request_ok"] == "1" and r["parse_ok"] == "1"
-        prev = llm_map.get(key)
-        if prev is None or ok or not (prev["request_ok"] == "1" and prev["parse_ok"] == "1"):
+        if key not in alarm_keys:
+            continue
+        if valid_review(r) or not valid_review(llm_map.get(key)):
             llm_map[key] = r
 
-    splits = []
-    for r in yolo_rows:
-        if r["split"] not in splits:
-            splits.append(r["split"])
+    splits = sorted({r["split"] for r in yolo_rows},
+                    key=lambda s: ({"test": 0, "valid": 1}.get(s, 2), s))
     scopes = [(s, [r for r in yolo_rows if r["split"] == s]) for s in splits]
     if len(splits) > 1:
-        scopes.append(("合并", yolo_rows))
+        scopes.append(("合并（" + " + ".join(splits) + "）", yolo_rows))
     results = [(name, compute_scope(rows, llm_map)) for name, rows in scopes]
 
     # ---------- 性能统计 ----------
     npu_ms = [to_float(r["npu_ms"]) for r in yolo_rows]
     total_ms = [to_float(r["total_ms"]) for r in yolo_rows]
-    ok_llm = [r for r in llm_map.values() if r["request_ok"] == "1" and r["parse_ok"] == "1"]
+    ok_llm = [r for r in llm_map.values() if valid_review(r)]
     lat = [to_float(r["latency_sec"]) for r in ok_llm]
     ptok = [to_int(r["prompt_tokens"]) for r in ok_llm if to_int(r["prompt_tokens"], -1) >= 0]
     ctok = [to_int(r["completion_tokens"]) for r in ok_llm if to_int(r["completion_tokens"], -1) >= 0]
@@ -207,49 +289,58 @@ def main():
     sep = "|---|" + "---|" * len(results)
 
     L = []
-    L.append("# 安全帽检测级联评测报告（RK3588 YOLO + KS20 vLLM）\n")
-    L.append(f"生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-    L.append("## 评测配置\n")
-    L.append(f"- YOLO 模型：`{meta.get('model_rknn', '?')}`（RK3588 NPU，conf={meta.get('conf', '?')}，nms={meta.get('nms', '?')}，NPU 核心 {meta.get('npu_core', '?')}）")
-    L.append(f"- 复核大模型：`{meta.get('vllm_model', '?')}`（登临 KS20，并发 {workers}，送检图最大边 {meta.get('vllm_max_side', '?')} px）")
-    L.append(f"- 数据集划分：{', '.join(splits)}（Hard Hat Workers v5；valid 集在训练时用于挑选最佳轮次，YOLO 指标略偏乐观）")
-    L.append("- 口径：图片级，标注含 ≥1 个 head 即为真违规；仅 YOLO 报警图送大模型复核，与线上级联逻辑一致\n")
+    L.append("# 安全帽检测评测报告 · YOLO 与大小模型协同对比\n")
+    L.append(f"生成于 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}。"
+             "本报告使用已有的 `yolo_results.csv` 和 `llm_results.csv`，未重新推理。\n")
+    L.append("## 图片级评测方法\n")
+    L.append("- 两组逐图对照同一份标注。标注中至少有一个 `head` 即为违规，YOLO 检出至少一个 `head` 即报警。")
+    L.append("- 协同组仅对报警图片使用 CSV 中的 `llm_violation`。未报警图片保留 YOLO 结论，初筛漏报计入两组。")
+    L.append("- 离线评测将整图按最长边限制缩放后送检。实时视频按轨迹去重并按需裁剪，图片级误报率降幅不能直接用于估算视频事件级降幅。")
+    L.append("- 误报率 = FP / 合规图片数，漏报率 = FN / 违规图片数，总体误判率 = (FP + FN) / 全部有效图片数。")
+    L.append("- 误报率相对降幅 = (初筛误报率 − 协同误报率) / 初筛误报率。表中变化按未舍入值计算，分母为零时显示 N/A。")
+    if len(splits) > 1:
+        L.append("- 合并结果按各组图片数和混淆矩阵汇总重算。")
+    if "valid" in splits:
+        L.append("- valid 曾用于选择最佳训练轮次，建议以 test 评估泛化效果。")
+    if n_raw != len(yolo_rows):
+        L.append(f"- 两组共同排除 {n_raw - len(yolo_rows)} 张宽高无效的图片。")
+    L.append("")
+    for name, m in results:
+        L.extend(comparison_table(name, m))
 
-    L.append("## 一、核心结论：大模型复核效果\n")
+    all_m = results[-1][1]
+    L.append("## 大模型复核明细\n")
+    L.append("下表仅统计 YOLO 报警图。过滤率和保留率的分母分别为完成复核的误报数和真违规数。\n")
     L.append(head)
     L.append(sep)
     L.append(row_int("YOLO 报警图片数", "yolo_alarm"))
-    L.append(row_int("　其中 真违规", "yolo_tp"))
-    L.append(row_int("　其中 误报", "yolo_fp"))
-    L.append(row_int("大模型成功复核数", "reviewed"))
-    L.append(row_int("复核失败 / 未完成", "failed"))
-    L.append(row("YOLO 报警准确率（复核前）", "yolo_precision_reviewed"))
-    L.append(row("**级联报警准确率（复核后）**", "cascade_precision"))
-    L.append(row("**误报过滤率（误报降低比例）**", "filter_rate"))
-    L.append(row("**真违规保留率**", "keep_rate"))
-    L.append(row("报警总量下降比例", "alarm_reduction"))
+    L.append(row_int("有效复核", "reviewed"))
+    L.append(row_int("复核失败或未完成", "failed"))
+    L.append(row_int("保留的真违规", "kept"))
+    L.append(row_int("被否决的真违规（新增漏报）", "dropped"))
+    L.append(row_int("其中缺少有效未戴帽人数", "missing_dropped"))
+    L.append(row_int("成功过滤的误报", "filtered"))
+    L.append(row_int("复核后仍保留的误报", "leaked"))
+    L.append(row("误报过滤率", "filter_rate"))
+    L.append(row("真违规保留率", "keep_rate"))
+    L.append(row("报警总量相对降幅", "alarm_reduction"))
     L.append("")
-    L.append("> 误报过滤率 = 被大模型否决的误报 ÷ YOLO 误报；真违规保留率 = 被大模型确认的真违规 ÷ YOLO 真违规。\n")
+    if all_m["missing_dropped"]:
+        L.append(f"> 新增漏报中有 {all_m['missing_dropped']} 张缺少有效的 `llm_unhatted` 计数。"
+                 "本报告沿用日志中的报警结论，未用当前解析器重新判定。\n")
 
-    L.append("## 二、复核明细（混淆矩阵）\n")
+    L.append("## 未戴帽人数统计\n")
+    L.append("两种模型在同一批复核成功且未戴帽人数有效的图片上比较。计数缺失只影响本节样本范围。\n")
     L.append(head)
     L.append(sep)
-    L.append(row_int("真违规 → 大模型确认（正确保留）", "kept"))
-    L.append(row_int("真违规 → 大模型判合规（错杀）", "dropped"))
-    L.append(row_int("误报 → 大模型判合规（成功过滤）", "filtered"))
-    L.append(row_int("误报 → 大模型确认（漏过）", "leaked"))
-    L.append("")
-
-    L.append("## 三、未戴帽人数计数准确性（YOLO 报警图上）\n")
-    L.append(head)
-    L.append(sep)
+    L.append(row_int("可比较图片数", "count_pairs"))
     L.append(row("YOLO 计数完全正确比例", "yolo_count_exact"))
     L.append(row("大模型计数完全正确比例", "llm_count_exact"))
-    L.append(row("YOLO 计数平均绝对误差（人）", "yolo_count_mae", lambda v: fmt(v, 2)))
-    L.append(row("大模型计数平均绝对误差（人）", "llm_count_mae", lambda v: fmt(v, 2)))
+    L.append(row("YOLO 平均绝对误差（人）", "yolo_count_mae", fmt))
+    L.append(row("大模型平均绝对误差（人）", "llm_count_mae", fmt))
     L.append("")
 
-    L.append("## 四、YOLO 目标级精度（RK3588 INT8，IoU≥0.5）\n")
+    L.append("## YOLO 目标级精度（RK3588 INT8，IoU ≥ 0.5）\n")
     L.append(head)
     L.append(sep)
     L.append(row("未戴帽 head Precision", "obj_head_p"))
@@ -260,52 +351,44 @@ def main():
     L.append(row_int("helmet 标注目标数", "obj_helmet_gt"))
     L.append("")
 
-    L.append("## 五、性能\n")
+    L.append("## 运行配置与性能\n")
+    L.append(f"- YOLO 模型：`{meta.get('model_rknn', '?')}`（RK3588 NPU，conf={meta.get('conf', '?')}，nms={meta.get('nms', '?')}，NPU 核心 {meta.get('npu_core', '?')}）")
+    L.append(f"- 复核大模型：`{meta.get('vllm_model', '?')}`（登临 KS20，并发 {workers}，送检图最大边 {meta.get('vllm_max_side', '?')} px）")
+    L.append("")
     L.append("| 指标 | 数值 |")
     L.append("|---|---|")
     L.append(f"| YOLO NPU 推理耗时 平均 / P95 | {fmt(statistics.mean(npu_ms) if npu_ms else None)} / {fmt(percentile(npu_ms, 95))} ms |")
     L.append(f"| YOLO 单张总耗时（含前后处理）平均 / P95 | {fmt(statistics.mean(total_ms) if total_ms else None)} / {fmt(percentile(total_ms, 95))} ms |")
-    L.append(f"| YOLO 等效帧率 | {fmt(1000.0 / statistics.mean(total_ms) if total_ms else None, 1)} FPS |")
+    L.append(f"| YOLO 等效帧率 | {fmt(ratio(1000.0, statistics.mean(total_ms)), 1)} FPS |")
     L.append(f"| 大模型单次复核时延 平均 | {fmt(statistics.mean(lat) if lat else None)} s |")
     L.append(f"| 大模型单次复核时延 P50 / P95 / 最大 | {fmt(percentile(lat, 50))} / {fmt(percentile(lat, 95))} / {fmt(max(lat) if lat else None)} s |")
     L.append(f"| 平均输入 / 输出 tokens | {fmt(statistics.mean(ptok) if ptok else None, 0)} / {fmt(statistics.mean(ctok) if ctok else None, 1)} |")
     L.append(f"| 大模型复核吞吐（并发 {workers}） | {fmt(throughput, 1)} 张/分钟 |")
     L.append("")
-    if workers > 1:
-        L.append(f"> 时延在 {workers} 路并发下测得，会高于单请求时延；如需单请求时延可用 `--workers 1` 重跑。\n")
-
-    L.append("## 六、背景信息（不计入考核）\n")
-    for name, m in results:
-        L.append(f"- {name}：共 {m['n_images']} 张，真违规 {m['gt_pos']} 张，全员戴帽 {m['gt_neg']} 张；YOLO 漏报 {m['yolo_missed']} 张（级联架构无法补救，本次不考核）")
-    L.append("")
-
-    all_m = results[-1][1]
-    L.append("## 七、典型错例（便于人工复查）\n")
-    L.append(f"### 真违规被大模型错杀（共 {len(all_m['killed_samples'])} 张，最多列 30 张）\n")
-    L.append("| 划分 | 图片 | 真值未戴 | YOLO未戴 | 大模型输出 |")
-    L.append("|---|---|---|---|---|")
-    for r, lr in all_m["killed_samples"][:30]:
-        raw = (lr.get("raw_output") or "").replace("|", "/").replace("`", "")
-        L.append(f"| {r['split']} | {r['image']} | {r['gt_head']} | {r['yolo_head']} | {raw} |")
-    L.append("")
-    L.append(f"### 误报未被大模型过滤（共 {len(all_m['leaked_samples'])} 张，最多列 30 张）\n")
-    L.append("| 划分 | 图片 | 真值未戴 | YOLO未戴 | 大模型输出 |")
-    L.append("|---|---|---|---|---|")
-    for r, lr in all_m["leaked_samples"][:30]:
-        raw = (lr.get("raw_output") or "").replace("|", "/").replace("`", "")
-        L.append(f"| {r['split']} | {r['image']} | {r['gt_head']} | {r['yolo_head']} | {raw} |")
-    L.append("")
+    L.append("## 复核错例\n")
+    for title, samples in [("新增漏报", all_m["killed_samples"]),
+                           ("保留的误报", all_m["leaked_samples"])]:
+        L.append(f"### {title}（共 {len(samples)} 张，最多展示 30 张）\n")
+        L.append("| 划分 | 图片 | 标注未戴 | YOLO 未戴 | 大模型未戴 | 大模型输出 |")
+        L.append("|---|---|---:|---:|---:|---|")
+        for r, lr in samples[:30]:
+            raw = " ".join((lr.get("raw_output") or "").split()).replace("|", "/").replace("`", "")
+            count = lr["llm_unhatted"] if to_int(lr["llm_unhatted"], -1) >= 0 else "缺失"
+            L.append(f"| {r['split']} | {r['image']} | {r['gt_head']} | {r['yolo_head']} | {count} | `{raw}` |")
+        L.append("")
 
     report_path = os.path.join(out_dir, "eval_report.md")
-    with open(report_path, "w", encoding="utf-8") as f:
+    with open(report_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(L))
 
     # ---------- 终端摘要 ----------
     print("=" * 60)
     for name, m in results:
-        print(f"[{name}] YOLO报警 {m['yolo_alarm']} 张（真违规 {m['yolo_tp']} / 误报 {m['yolo_fp']}），已复核 {m['reviewed']}，失败 {m['failed']}")
-        print(f"    报警准确率 {pct(m['yolo_precision_reviewed'])} -> {pct(m['cascade_precision'])}"
-              f" | 误报过滤率 {pct(m['filter_rate'])} | 真违规保留率 {pct(m['keep_rate'])}")
+        a, b = m["yolo"], m["cascade"]
+        print(f"[{name}] {m['n_images']} 张，复核 {m['reviewed']}/{m['yolo_alarm']} 张")
+        print(f"    误报率 {pct(a['fpr'])} -> {pct(b['fpr'])}，相对降幅 {pct(m['fpr_drop'])}"
+              f" | 召回率 {pct(a['recall'])} -> {pct(b['recall'])}"
+              f" | 总体误判率 {pct(a['error'])} -> {pct(b['error'])}")
     print(f"YOLO NPU 平均 {fmt(statistics.mean(npu_ms) if npu_ms else None)} ms | "
           f"大模型时延 平均 {fmt(statistics.mean(lat) if lat else None)} s, P95 {fmt(percentile(lat, 95))} s | "
           f"吞吐 {fmt(throughput, 1)} 张/分钟")
