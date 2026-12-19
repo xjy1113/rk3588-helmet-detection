@@ -6,7 +6,10 @@
 - **多模态复核加速**：登临 KS20 算力卡（32 GB 显存，`dl-vllm v0.16.0`，运行 `Qwen3.5-35B-A3B-GPTQ-Int4`）
 - **视频源与展示端**：大华 PoE 网络摄像头（RTSP H.264 1080P） + 板端内嵌 Web 看板（`:8090`）
 
-![板端 Web 看板，左侧为摄像头预览，右侧为大模型复核确认的未戴帽事件](docs/images/dashboard.webp)
+<p align="center">
+  <a href="docs/images/dashboard.webp"><img src="docs/images/dashboard.webp" width="72%" alt="板端 Web 看板，左侧为实时预览，右侧为确认违规的抓拍记录" /></a>
+  <a href="docs/images/hardware.jpg"><img src="docs/images/hardware.jpg" width="27%" alt="大华 PoE 摄像头与边缘计算盒整机实拍" /></a>
+</p>
 
 ---
 
@@ -76,8 +79,6 @@
 误报率按误报图片数占全部合规图片数的比例计算。离线评测使用整图复核，实时视频按轨迹去重并按需裁剪。视频中的事件级误报率需单独评测。
 
 [查看完整评测报告与错例](eval_out/eval_report.md) · [查看评测脚本](rk3588_cpp/tools/eval_report.py)
-
-在仓库根目录执行 `python3 rk3588_cpp/tools/eval_report.py eval_out` 即可用现有 CSV 重新生成报告，无需连接开发板。
 
 ### 3. YOLO 训练与目标检测精度
 
