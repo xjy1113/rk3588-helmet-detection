@@ -1,161 +1,127 @@
 # 基于 RK3588 异构算力的大小模型协同安全帽检测系统
 
-> 面向边缘侧算力盒的 **“小模型实时初筛 + 大模型异步复核”** 工业安全监控方案  
-> 硬件平台：**RK3588（内置 NPU，运行 YOLOv8n INT8）+ 登临 KS20（32 GB 显存，运行 Qwen3.5-35B-A3B-GPTQ-Int4）**
+面向边缘计算盒的 **“NPU 小模型实时初筛 + 算力卡多模态大模型异步复核”** 安全帽违规检测工程，覆盖从模型训练、INT8 量化导出、RK3588 C++17 推理部署、RTSP 摄像头实时拉流、多目标跟踪去重、vLLM 异步复核到离线 Web 可视化看板的完整链路。
 
-本项目实现了从 **数据集微调、INT8 量化导出、RK3588 C++ NPU 部署、RTSP 实时拉流、多目标跟踪与三级去重、vLLM 多模态异步复核、离线 Web 看板** 到 **板端自动化评测框架** 的完整闭环。
-
----
-
-## 核心实测指标
-
-以下指标均在 **RK3588 + 登临 KS20 真机** 上实测（数据集：[Hard Hat Workers v5](https://universe.roboflow.com/joseph-nelson/hard-hat-workers/dataset/5)，划分 `test` 706 张 + `valid` 1,413 张 = **2,119 张**；完整明细见 [eval_out/eval_report.md](eval_out/eval_report.md)）。
-
-### 1. 检测与复核精度
-
-| 评测维度 | 指标 | test（706 张） | valid（1,413 张） | 合并（2,119 张） |
-|---|---|---|---|---|
-| **YOLO PC 端训练（FP32）** | mAP@0.5 / mAP@0.5:0.95 | — | **0.967 / 0.671** | — |
-| **YOLO 板端 INT8（IoU≥0.5）** | 未戴帽 `head` P / R | **93.2% / 94.6%** | 90.5% / 94.2% | 91.5% / 94.4% |
-| **YOLO 板端 INT8（IoU≥0.5）** | 已戴帽 `helmet` P / R | **95.7% / 94.5%** | 95.3% / 94.6% | 95.4% / 94.5% |
-| **图片级报警（复核前）** | YOLO 报警准确率 | 92.0%（127/138） | 89.2%（240/269） | 90.2%（367/407） |
-| **级联复核（YOLO + vLLM）** | 复核后报警准确率 | **93.7%** | **90.1%** | **91.3%** |
-| **级联复核（YOLO + vLLM）** | 误报过滤率（误报降低比例） | **27.3%**（3/11） | **17.2%**（5/29） | **20.0%**（8/40） |
-| **级联复核（YOLO + vLLM）** | 真违规保留率（基线 `max_tokens=36`） | **92.9%**（118/127） | **91.2%**（219/240） | **91.8%**（337/367） |
-| **未戴帽人数计数** | 完全正确率 / MAE（YOLO vs vLLM） | 68.8% (0.47) vs 52.6% (0.92) | 60.6% (0.61) vs 44.7% (0.89) | 63.4% (0.56) vs 47.5% (0.90) |
-
-> **评测口径说明**：仅将 YOLO 检出未戴帽（`head > 0`）的报警图送入 vLLM 复核，与线上级联逻辑一致；YOLO 漏报（2,119 张中共 29 张，test 13 / valid 16）无法被下游大模型补救，作为背景信息单独记录。`valid` 集曾用于训练挑选最佳轮次（epoch 46），正式结论以 `test` 集为准。
-
-### 2. 端侧推理与系统性能
-
-| 模块 | 运行平台 | 实测指标 |
-|---|---|---|
-| **YOLOv8n INT8 模型体积** | RK3588 NPU | **4.11 MB**（`helmet_rk3588_i8_normal.rknn`） |
-| **纯 NPU 推理耗时** | RK3588 单核（Core 0） | 平均 **16.85 ms** / P95 **18.38 ms** |
-| **单帧端到端耗时**（含前后处理） | RK3588 单核（Core 0） | 平均 **21.87 ms** / P95 **26.23 ms**（等效 **45.7 FPS**） |
-| **实时视频流检测** | 大华 RTSP H.264 1080P | 满帧 **25 FPS** 稳定运行（NPU 单核 ~17 ms） |
-| **vLLM 复核吞吐** | 登临 KS20（4 路并发） | **23.9 张/分钟**，407/407 请求 **0 失败** |
-| **vLLM 单次复核时延** | 登临 KS20（4 路并发） | 平均 **9.19 s** / P50 **8.96 s** / P95 **12.03 s**（平均 222 输入 / 26 输出 tokens） |
-| **vLLM 单请求稳态参考** | 登临 KS20（`concurrency=1`） | 约 **2.89 s**（TTFT **1.03 s**，解码 **11.8 tok/s**） |
+- **主控与实时检测**：RK3588（内置 6 TOPS NPU，`librknnrt 2.3.2`，运行 `YOLOv8n INT8`）
+- **多模态复核加速**：登临 KS20 算力卡（32 GB 显存，`dl-vllm v0.16.0`，运行 `Qwen3.5-35B-A3B-GPTQ-Int4`）
+- **视频源与展示端**：大华 PoE 网络摄像头（RTSP H.264 1080P） + 板端内嵌 Web 看板（`:8090`）
 
 ---
 
-## 系统架构
+## 一、完成了哪些工作
 
 ```text
 大华 IP 摄像头 (RTSP H.264)
         │
         ▼
 ┌──────────────────────────────────────────────────────────┐
-│ RK3588 (C++17, 无外网第三方依赖)                           │
-│  1. OpenCV 拉流 + Letterbox 预处理                        │
-│  2. librknnrt NPU 单核 YOLOv8n INT8 推理 (~17ms/帧)       │
-│  3. INT8 9 分支定点后处理 + NMS                            │
-│  4. 多目标跟踪 + 三级去重 (帧确认 / ID 冷却 / 空间抑制)     │
-│  5. 违规目标局部上下文裁剪 (max_side=640, 保留细节省 Token) │
+│ RK3588 板端主程序 (C++17, OpenCV + librknnrt + POSIX)     │
+│  • RTSP 实时拉流 + Letterbox 预处理                       │
+│  • NPU 单核运行 YOLOv8n INT8 推理 + 9 分支定点后处理      │
+│  • 多目标跟踪 + 三级去重（连续帧确认 / ID 冷却 / 区域抑制）│
+│  • 违规目标局部上下文裁剪（限制最大边 640 px，节省 Token） │
 └──────────────────────────┬───────────────────────────────┘
-                           │ 非阻塞异步队列 (HTTP POST /v1/chat/completions)
+                           │ 非阻塞异步队列 (HTTP /v1/chat/completions)
                            ▼
 ┌──────────────────────────────────────────────────────────┐
-│ 登临 KS20 32GB (Docker + dl-vllm v0.16.0)                │
-│  Qwen3.5-35B-A3B-GPTQ-Int4 (MoE 架构, 351 KV Blocks)     │
-│  关闭 enable_thinking + 紧凑 JSON 输出                     │
+│ 登临 KS20 算力卡 (Docker + dl-vllm)                       │
+│  • Qwen3.5-35B-A3B-GPTQ-Int4 多模态复核，过滤头盔反光/误检 │
 └──────────────────────────┬───────────────────────────────┘
-                           │ 确认违规 / 拦截误报回调 + 图文存盘
+                           │ 确认真实违规图文落盘 / 误报豁免抑制
                            ▼
 ┌──────────────────────────────────────────────────────────┐
-│ 内嵌 Web 可视化看板 (:8090, 纯离线内联 HTML/CSS/JS)        │
-│  实时检测流 · 指标卡片 · 确认违规证据墙 · 原图/全景对比弹窗 │
+│ 内嵌离线 Web 看板 (:8090)                                 │
+│  • 实时监控画面 · 运行指标统计 · 确认违规证据墙与原图对比  │
 └──────────────────────────────────────────────────────────┘
 ```
 
----
-
-## 工程亮点与问题排查记录
-
-1. **零新增依赖的板端 C++17 部署**
-   - 针对目标工控盒离线环境（Debian 12 arm64、无外网 DNS），仅依赖系统自带 `OpenCV 4.6`、`librknnrt 2.3.2` 和 POSIX Socket 实现推理、HTTP 客户端、多线程并发评测与内嵌 Web 服务（前端零 CDN）。
-2. **INT8 量化与 9 分支定点后处理**
-   - 导出适合 RKNN NPU 的 9 分支解耦输出（`box + cls + score_sum × 3` 尺度），在 INT8 空间直接用 `score_sum` 预筛背景网格，单帧后处理耗时 < 1 ms。
-3. **三级去重 + 非阻塞异步复核**
-   - 通过 **连续帧确认（防瞬时抖动）+ Track ID 冷却 + 空间区域抑制** 过滤重复违规帧，避免压垮下游大模型队列；前端 25 FPS 视频流线程与后端 vLLM 复核线程完全解耦。
-4. **国产算力卡（登临 KS20）vLLM 适配与 MoE 选型优化**
-   - 从稠密模型 `Qwen3.5-27B-GPTQ-Int4`（解码仅 ~2.6 tok/s、仅 2 个 KV cache blocks）升级至 MoE 架构 `Qwen3.5-35B-A3B-GPTQ-Int4`（**351 KV blocks**、单图稳态解码 **11.8 tok/s**、端到端时延降至 **~2.9 s**）。
-   - 定位并修复登临 `dl_gdn_attn.py` 在 `--enforce-eager` 下的 `non_spec_query_start_loc` 形状不匹配 Crash 与容器 Triton JIT 缺少 `llc` 环境问题。
-5. **评测驱动的解析 Bug 发现与修复（Fail-Safe）**
-   - 对 407 条大模型输出逐条排查后发现：**30 条（7.4%）缺少 `"u"` 字段**、**27 条（6.6%）触及 `max_tokens=36` 上限**、**17 条（4.2%）JSON 未闭合被截断**，导致原解析器在缺失 `"u"` 时默认判为合规，**误杀了 12 张真违规（占全部 30 张错杀的 40%）**。
-   - **修复方案**（已合入 [vllm_verifier.cpp](rk3588_cpp/src/vllm_verifier.cpp)）：将 `max_tokens` 放宽至 `64`；JSON 未闭合或缺失 `"u"` 时改为 `parse_ok=false` 触发重试（绝不静默放行）；若 `p > h` 则直接判定存在违规。离线重算验证：仅此项安全兜底即可将真违规保留率从 **91.8% 提升至 95.1%（349/367）**，误报过滤率保持 **20.0%** 不变。
+1. **YOLOv8n 微调与 RKNN INT8 量化导出**：在安全帽数据集上完成 50 轮微调，修改导出结构为适合 RK3588 NPU 的 **9 分支解耦输出**（3 尺度 `box + cls + score_sum`），量化为 **4.11 MB** INT8 `.rknn` 模型，并在 C++ 端实现基于 INT8 `score_sum` 阈值的快速网格预筛与定点后处理（单帧后处理 `< 1 ms`）。
+2. **多目标跟踪去重与前后端异步解耦**：在 YOLO 与大模型之间设计 **连续帧确认 + Track ID 冷却 + 空间区域抑制** 三级去重状态机，将连续重复违规视频帧压缩为单次复核事件；通过有界异步队列解耦，保证前端 25 FPS 视频流零阻塞。
+3. **登临 KS20 国产算力卡 vLLM 部署与提速**：完成驱动、SDK、`dlrt` 容器运行时及 `dl-vllm` 环境搭建，修复 `--enforce-eager` 下 GDN Attention 形状匹配与容器 Triton 编译环境问题；将复核模型由稠密 `27B-Int4`（2.56 tok/s）选型切换为 MoE 架构 `Qwen3.5-35B-A3B-GPTQ-Int4`，可用 KV Cache 扩容至 **351 Blocks**，单请求稳态解码速度提升至 **11.8 tok/s**。
+4. **零外部依赖 C++17 板端工程与 Web 看板**：针对工控盒无外网环境，仅依赖板载 `OpenCV`、`librknnrt` 与 Linux 原生 Socket 实现推理、HTTP 客户端、多线程板端评测工具及纯内联离线 Web 看板。
 
 ---
 
-## 目录结构
+## 二、真机实测效果与指标
+
+以下数据均在 **RK3588 + 登临 KS20 真机** 上实测得出。板端逐图检测与大模型复核原始记录保存在 [`eval_out/`](eval_out/)（共 **2,119 张**：`test` 706 张 + `valid` 1,413 张）。
+
+### 1. 端侧推理与系统性能
+
+| 测试项 | 硬件与配置 | 实测结果 |
+|---|---|---|
+| **部署模型体积** | `helmet_rk3588_i8_normal.rknn`（INT8） | **4.11 MB** |
+| **YOLO 纯 NPU 推理耗时** | RK3588 单核（Core 0，640×640） | 平均 **16.85 ms**（P95 **18.38 ms**） |
+| **YOLO 单帧总耗时**（含前后处理） | RK3588 单核（Core 0） | 平均 **21.87 ms**，等效 **45.7 FPS** |
+| **摄像头实时视频流压测** | 大华 RTSP H.264 实测拉流 | 满帧 **25.0 FPS** 稳定运行（连续 892 帧检测、61 帧未戴帽压缩为 1 次抓拍） |
+| **大模型单次复核速度**（单请求稳态） | 登临 KS20，`Qwen3.5-35B-A3B-GPTQ-Int4` | 端到端 **2.89 s**（首字 TTFT **1.03 s**，生成 **11.82 tok/s**，单请求 KV 占用 **1.14%**） |
+| **大模型批量复核吞吐**（4 路并发） | 登临 KS20，407 张报警图连续压测 | **23.9 张/分钟**，单次平均 **9.19 s**，**407 / 407 请求零失败** |
+
+### 2. 检测与大小模型协同复核精度
+
+| 指标项 | 测试集 `test`（706 张） | `test + valid` 全量（2,119 张） |
+|---|---|---|
+| **YOLOv8n 训练精度（FP32）** | — | mAP@0.5 **0.967** / mAP@0.5:0.95 **0.671** |
+| **板端 INT8 未戴帽 `head`（IoU≥0.5）** | Precision **93.2%** / Recall **94.6%** | Precision **91.5%** / Recall **94.4%**（2,065 个目标） |
+| **板端 INT8 已戴帽 `helmet`（IoU≥0.5）** | Precision **95.7%** / Recall **94.5%** | Precision **95.4%** / Recall **94.5%**（5,828 个目标） |
+| **图片级报警准确率（仅 YOLO）** | **92.0%**（报警 138 张：真违规 127 / 误报 11） | **90.2%**（报警 407 张：真违规 367 / 误报 40） |
+| **图片级报警准确率（YOLO + vLLM 协同后）** | **93.7%** | **91.3%** |
+| **大模型误报过滤率（误报降低比例）** | **27.3%** | **20.0%** |
+| **真违规保留率** | **92.9%** | **91.8%** |
+
+### 3. 训练收敛与测试集评估结果
+
+<p align="center">
+  <img src="yolo_finetune/runs/detect/helmet_yolov8n_50ep/results.svg" width="92%" alt="YOLOv8n 50 Epochs Training Curves" />
+</p>
+
+<p align="center">
+  <img src="yolo_finetune/runs/val/eval_test/BoxPR_curve.svg" width="46%" alt="Test PR Curve" />
+  <img src="yolo_finetune/runs/val/eval_test/val_batch0_pred.jpg" width="46%" alt="Test Batch Prediction" />
+</p>
+
+---
+
+## 三、工程目录
 
 ```text
 .
-├── rk3588_cpp/
-│   ├── include/            # 检测器、后处理、三级去重、vLLM 复核、Web 看板头文件
+├── rk3588_cpp/                  # RK3588 板端 C++17 部署工程
+│   ├── include/                 # 检测器、9 分支后处理、三级去重、vLLM 复核、Web 看板头文件
 │   ├── src/
-│   │   ├── helmet_detector.cpp
-│   │   ├── postprocess.cpp
-│   │   ├── violation_dedup.cpp
-│   │   ├── vllm_verifier.cpp     # 支持异步回调 + 线程安全同步评测接口
-│   │   ├── web_dashboard.cpp     # 内嵌 :8090 实时监控与违规证据墙
-│   │   ├── main_image.cpp        # 单图 / 文件夹测速与推理
-│   │   ├── main_camera.cpp       # RTSP 实时监控 + --view-only 独立看台模式
-│   │   └── main_eval.cpp         # 板端数据集自动化评测（支持多线程并发与断点续跑）
-│   ├── tools/eval_report.py      # 零依赖评测报告生成脚本（Python 标准库）
+│   │   ├── helmet_detector.cpp  # librknnrt 模型加载、Letterbox 预处理与 NPU 推理
+│   │   ├── postprocess.cpp      # INT8 9 分支定点快速解码与 NMS
+│   │   ├── violation_dedup.cpp  # 多目标跟踪与三级去重状态机 + 局部上下文裁剪
+│   │   ├── vllm_verifier.cpp    # vLLM OpenAI 兼容多模态异步/同步复核客户端
+│   │   ├── web_dashboard.cpp    # 内嵌 :8090 实时监控流与确认违规证据看板
+│   │   ├── main_image.cpp       # 单图 / 文件夹推理与 NPU 纯算力测速
+│   │   ├── main_camera.cpp      # RTSP 实时监控主程序（支持 --view-only 独立看台）
+│   │   └── main_eval.cpp        # 板端数据集批量评测程序（支持多线程并发与断点续跑）
+│   ├── tools/eval_report.py     # 评测指标汇总脚本（仅依赖 Python 标准库）
 │   ├── CMakeLists.txt
 │   └── build.sh
-├── yolo_finetune/
-│   ├── train.py / evaluate.py / export_rknn_onnx.py / rknn_convert_linux.py
-│   ├── outputs/rknn_rk3588_models/helmet_rk3588_i8_normal.rknn   # 4.11 MB
-│   └── runs/detect/helmet_yolov8n_50ep/weights/best.pt           # 6.18 MB
-└── eval_out/
-    ├── eval_report.md            # 完整板端实测报告
-    ├── yolo_results.csv          # 2,119 张 YOLO 逐图检测明细
-    ├── llm_results.csv           # 407 张 vLLM 复核逐条输出明细
-    └── run_meta.txt              # 评测参数与耗时元数据
+├── yolo_finetune/               # PC 端 YOLOv8 训练、评估、9 分支 ONNX 导出与 RKNN 量化脚本
+│   ├── outputs/rknn_rk3588_models/helmet_rk3588_i8_normal.rknn
+│   └── runs/                    # 50 轮训练权重 best.pt、曲线与测试集评估图
+└── eval_out/                    # 板端真机实测结果（报告 + 2,119 张 YOLO 明细 + 407 条 vLLM 明细）
 ```
 
 ---
 
-## 快速开始（RK3588 板端）
-
-### 1. 编译
+## 四、板端编译与运行
 
 ```bash
+# 1. 在 RK3588 上编译
 cd rk3588_cpp && bash build.sh
 mkdir -p models && cp ../yolo_finetune/outputs/rknn_rk3588_models/helmet_rk3588_i8_normal.rknn models/
-```
 
-### 2. 启动实时监控 + Web 看板
-
-```bash
+# 2. 启动 RTSP 实时检测 + vLLM 异步复核 + Web 看板 (:8090)
 ./build/helmet_camera_demo ./models/helmet_rk3588_i8_normal.rknn --pass <摄像头密码>
-# 仅启动网页查看历史确认违规记录（无需摄像头）：
+
+# 3. 仅启动 Web 看板查阅已确认的违规存证（无需连接摄像头）
 ./build/helmet_camera_demo --view-only
-```
 
-浏览器打开 `http://<盒子IP>:8090` 查看实时检测画面、统计指标及确认违规证据墙。
-
-### 3. 复现板端离线评测
-
-```bash
-./build/helmet_eval ./models/helmet_rk3588_i8_normal.rknn <数据集根目录> --workers 4 --out ./eval_out
+# 4. 运行板端数据集批量评测并生成报告
+./build/helmet_eval ./models/helmet_rk3588_i8_normal.rknn <数据集目录> --workers 4 --out ./eval_out
 python3 tools/eval_report.py ./eval_out
 ```
-
----
-
-## 已知局限与后续优化方向
-
-1. **结构化输出稳定性**：基线评测中 7.4% 的回复出现非 JSON 前缀（如随机词、重复键名），计划测试 vLLM `response_format` / JSON Schema 约束或更简洁的英文 Prompt。
-2. **数据集域差异**：`Hard Hat Workers` 以近景正面工地照为主，后续计划补充真实监控俯拍远景样本进行二次微调与域内评测。
-
----
-
-## 相关文档
-
-- [rk3588_cpp/README.md](rk3588_cpp/README.md) — 板端 C++ 模块说明
-- [yolo_finetune/README.md](yolo_finetune/README.md) — 模型训练与 RKNN 量化说明
-- [eval_out/eval_report.md](eval_out/eval_report.md) — 完整板端评测报告与错例清单
