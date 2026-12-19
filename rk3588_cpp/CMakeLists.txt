@@ -63,3 +63,7 @@ target_link_libraries(helmet_image_demo PRIVATE helmet_detector_core)
 # 6. 阶段二可执行程序：大华 RTSP 摄像头实时拉流 + NPU YOLO 检测 + 网页实时预览
 add_executable(helmet_camera_demo src/main_camera.cpp)
 target_link_libraries(helmet_camera_demo PRIVATE helmet_detector_core)
+
+# 7. 离线评测程序：数据集 YOLO(NPU) 检测 + vLLM 复核，对比误报过滤效果
+add_executable(helmet_eval src/main_eval.cpp)
+target_link_libraries(helmet_eval PRIVATE helmet_detector_core)

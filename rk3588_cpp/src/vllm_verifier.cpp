@@ -310,9 +310,66 @@ bool VllmAsyncVerifier::http_post_json(
     return true;
 }
 
-bool VllmAsyncVerifier::check_server_online() {
+bool VllmAsyncVerifier::check_server_online() const {
     std::string resp, err;
     return http_post_json("/v1/models", "", resp, err);
+}
+
+bool VllmAsyncVerifier::ping() const {
+    return check_server_online();
+}
+
+std::string VllmAsyncVerifier::build_payload(const std::string& b64) const {
+    // 使用极速紧凑 JSON 提示词 + 关闭 enable_thinking，单次复核最快仅需数秒
+    // （线上异步复核与离线评测共用此函数，保证提示词完全一致）
+    std::string prompt =
+        "检查图中人员是否佩戴安全帽。仅输出紧凑JSON，禁止任何多余字符或代码块："
+        "{\\\"p\\\":总人数,\\\"h\\\":戴帽数,\\\"u\\\":未戴数,\\\"ok\\\":true或false}";
+
+    return
+        "{\"model\":\"" + cfg_.model_name + "\","
+        "\"messages\":[{\"role\":\"user\",\"content\":["
+        "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64," + b64 + "\"}},"
+        "{\"type\":\"text\",\"text\":\"" + prompt + "\"}"
+        "]}],"
+        "\"temperature\":0.0,"
+        "\"max_tokens\":64,"
+        "\"chat_template_kwargs\":{\"enable_thinking\":false}}";
+}
+
+VllmSyncResult VllmAsyncVerifier::verify_sync(const cv::Mat& bgr) const {
+    VllmSyncResult r;
+    if (bgr.empty()) {
+        r.error = "输入图像为空";
+        return r;
+    }
+
+    std::vector<uchar> jpg_buf;
+    std::vector<int> enc_params = {cv::IMWRITE_JPEG_QUALITY, cfg_.jpeg_quality};
+    if (!cv::imencode(".jpg", bgr, jpg_buf, enc_params)) {
+        r.error = "JPEG 编码失败";
+        return r;
+    }
+    std::string payload = build_payload(base64_encode(jpg_buf.data(), jpg_buf.size()));
+
+    auto t0 = Clock::now();
+    std::string http_resp;
+    r.request_ok = http_post_json("/v1/chat/completions", payload, http_resp, r.error);
+    r.latency_sec = std::chrono::duration<double>(Clock::now() - t0).count();
+    if (!r.request_ok) return r;
+
+    extract_int_field(http_resp, "prompt_tokens", r.prompt_tokens);
+    extract_int_field(http_resp, "completion_tokens", r.completion_tokens);
+
+    ParsedVerdict v = parse_verdict_json(extract_openai_content(http_resp));
+    r.parse_ok = v.parse_ok;
+    r.is_real_violation = v.is_real_violation;
+    r.persons = v.persons;
+    r.helmets = v.helmets;
+    r.unhatted = v.unhatted;
+    r.raw_content = v.raw_content;
+    if (!r.parse_ok) r.error = "模型输出无法解析";
+    return r;
 }
 
 std::string VllmAsyncVerifier::extract_openai_content(const std::string& body) {
@@ -365,24 +422,30 @@ VllmAsyncVerifier::ParsedVerdict VllmAsyncVerifier::parse_verdict_json(const std
     // 截取模型回复中的 { ... } 核心 JSON 片段（兼容包裹了 ```json 的情况）
     size_t lbrace = content.find('{');
     size_t rbrace = content.rfind('}');
-    std::string sub = (lbrace != std::string::npos && rbrace != std::string::npos && rbrace > lbrace)
-                          ? content.substr(lbrace, rbrace - lbrace + 1)
-                          : content;
+    if (lbrace == std::string::npos || rbrace == std::string::npos || rbrace <= lbrace) {
+        // JSON 未闭合（例如被 max_tokens 截断），标记解析失败以触发重试，避免静默放行
+        return v;
+    }
+    std::string sub = content.substr(lbrace, rbrace - lbrace + 1);
 
     bool has_p = extract_int_field(sub, "p", v.persons) || extract_int_field(sub, "person_count", v.persons);
     bool has_h = extract_int_field(sub, "h", v.helmets) || extract_int_field(sub, "helmet_count", v.helmets);
     bool has_u = extract_int_field(sub, "u", v.unhatted) || extract_int_field(sub, "unprotected_head_count", v.unhatted);
     bool has_ok = extract_bool_field(sub, "ok", v.all_ok) || extract_bool_field(sub, "all_wearing_helmet", v.all_ok);
 
-    if (has_u || has_ok || has_p || has_h) {
+    if (has_u) {
         v.parse_ok = true;
-        if (has_u) {
-            v.is_real_violation = (v.unhatted > 0);
-        } else if (has_ok) {
-            // 若画面无人 (p == 0)，即使 ok 为 false 也视为非人员误报（如安全锥/背包误检）
-            v.is_real_violation = (!v.all_ok && (v.persons != 0));
-        }
+        v.is_real_violation = (v.unhatted > 0);
+    } else if (has_p && has_h && v.persons > v.helmets) {
+        // 安全兜底：缺失 u 但总人数 > 戴帽数（如 {"p":13,"h":0,"ok":true}），按存在违规处理
+        v.parse_ok = true;
+        v.unhatted = v.persons - v.helmets;
+        v.is_real_violation = true;
+    } else if (has_ok && !v.all_ok && v.persons != 0) {
+        v.parse_ok = true;
+        v.is_real_violation = true;
     }
+    // 其余缺失关键字段 u 的情况保持 parse_ok=false（触发重试或安全告警），绝不默认判为合规
     return v;
 }
 
@@ -487,21 +550,7 @@ void VllmAsyncVerifier::worker_loop() {
             continue;
         }
         std::string b64 = base64_encode(jpg_buf.data(), jpg_buf.size());
-
-        // 使用极速紧凑 JSON 提示词 + 关闭 enable_thinking，单次复核最快仅需数秒
-        std::string prompt =
-            "检查图中人员是否佩戴安全帽。仅输出紧凑JSON，禁止任何多余字符或代码块："
-            "{\\\"p\\\":总人数,\\\"h\\\":戴帽数,\\\"u\\\":未戴数,\\\"ok\\\":true或false}";
-
-        std::string payload =
-            "{\"model\":\"" + cfg_.model_name + "\","
-            "\"messages\":[{\"role\":\"user\",\"content\":["
-            "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64," + b64 + "\"}},"
-            "{\"type\":\"text\",\"text\":\"" + prompt + "\"}"
-            "]}],"
-            "\"temperature\":0.0,"
-            "\"max_tokens\":36,"
-            "\"chat_template_kwargs\":{\"enable_thinking\":false}}";
+        std::string payload = build_payload(b64);
 
         auto t0 = Clock::now();
         std::string http_resp, http_err;

@@ -1,0 +1,11 @@
+model_rknn=./models/helmet_rk3588_i8_normal.rknn
+splits=test,valid
+conf=0.35
+nms=0.45
+npu_core=0
+yolo_wall_sec=59.3388
+vllm_model=qwen3.5
+vllm_workers=4
+vllm_max_side=640
+llm_wall_sec=1022.04
+llm_done_this_run=407

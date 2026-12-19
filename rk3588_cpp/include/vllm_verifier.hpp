@@ -10,6 +10,8 @@
 #include <string>
 #include <thread>
 
+#include <opencv2/opencv.hpp>
+
 #include "violation_dedup.hpp"
 
 namespace helmet {
@@ -33,6 +35,21 @@ struct VllmVerifyStats {
     uint64_t failed_requests = 0;
 };
 
+// 同步复核结果（离线评测程序使用，与线上异步复核共用同一提示词与解析逻辑）
+struct VllmSyncResult {
+    bool request_ok = false;        // HTTP 请求是否成功
+    bool parse_ok = false;          // 模型输出是否解析成功
+    bool is_real_violation = false; // 大模型判定为真实违规
+    int persons = -1;
+    int helmets = -1;
+    int unhatted = -1;
+    int prompt_tokens = -1;
+    int completion_tokens = -1;
+    double latency_sec = 0.0;
+    std::string raw_content;
+    std::string error;
+};
+
 class VllmAsyncVerifier {
 public:
     using ResultCallback = std::function<void(int track_id, bool is_real_violation)>;
@@ -51,7 +68,16 @@ public:
     std::string latest_banner_text() const;
     VllmVerifyStats stats() const;
 
+    /**
+     * 同步阻塞复核单张图（线程安全，可多线程并发调用；不写证据文件、不更新统计计数）
+     */
+    VllmSyncResult verify_sync(const cv::Mat& bgr) const;
+
+    /** 检查 vLLM 服务是否在线 */
+    bool ping() const;
+
 private:
+    std::string build_payload(const std::string& b64_jpeg) const;
     struct ParsedVerdict {
         bool parse_ok = false;
         int persons = -1;
@@ -63,7 +89,7 @@ private:
     };
 
     void worker_loop();
-    bool check_server_online();
+    bool check_server_online() const;
     bool http_post_json(const std::string& path, const std::string& body, std::string& out_resp, std::string& out_err) const;
     static std::string base64_encode(const unsigned char* data, size_t len);
     static std::string decode_chunked_body(const std::string& raw);
