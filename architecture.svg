@@ -1,177 +1,133 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="734" viewBox="0 0 1280 734" role="img" aria-labelledby="title desc">
-  <title id="title">RK3588 安全帽实时检测与 KS20 异步复核</title>
-  <desc id="desc">摄像头视频经过 RK3588 的 YOLOv8n 检测与多目标跟踪后显示在板端 Web 看板。疑似违规事件经过去重、裁剪和异步排队后，由登临 KS20 的 Qwen3.5 复核。板端收到结果后更新跟踪状态，保存确认违规的图片和记录。</desc>
-  <defs>
-    <linearGradient id="bg" x2="1" y2="1">
-      <stop stop-color="#0C2233"/><stop offset=".65" stop-color="#0B1728"/><stop offset="1" stop-color="#101C2E"/>
-    </linearGradient>
-    <linearGradient id="device" x2="0" y2="1">
-      <stop stop-color="#F1FBFF"/><stop offset="1" stop-color="#94B6CF"/>
-    </linearGradient>
-    <linearGradient id="glass" x2=".9" y2="1">
-      <stop stop-color="#378C9B"/><stop offset=".5" stop-color="#163247"/><stop offset="1" stop-color="#102236"/>
-    </linearGradient>
-    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
-      <circle cx="1" cy="1" r="1" fill="#7795AD" opacity=".19"/>
-    </pattern>
-    <marker id="mint" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 12 6 0 12 3 6Z" fill="#55DFCB"/>
-    </marker>
-    <marker id="gold" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 12 6 0 12 3 6Z" fill="#FFBD60"/>
-    </marker>
-    <clipPath id="screen"><rect width="204" height="124" rx="8"/></clipPath>
-    <style>
-      text{font-family:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#F2F8FF}
-      .heading{font-size:28px;font-weight:700}
-      .name{font-size:24px;font-weight:700}
-      .body{font-size:20px;fill:#C3D6E5}
-      .small{font-size:18px;fill:#AFC7D9}
-      .teal{fill:#63E8D3}
-      .amber{fill:#FFC270}
-      .frame,.event{fill:none;stroke-width:3.4;stroke-linejoin:round}
-      .frame{stroke:#55DFCB;marker-end:url(#mint)}
-      .event{stroke:#FFBD60;stroke-dasharray:9 6;marker-end:url(#gold)}
-      .icon{fill:none;stroke:#63E8D3;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}
-      .warm{stroke:#FFC270}
-    </style>
-  </defs>
-  <rect width="1280" height="734" rx="24" fill="url(#bg)"/>
-  <rect width="1280" height="734" rx="24" fill="url(#dots)"/>
-
-  <!-- Header and line key -->
-  <g transform="translate(37 27)">
-    <path d="M3 29Q3 10 18 7V4Q18 2 21 2H27Q30 2 30 4V7Q45 10 45 29Z" fill="#FFBE57"/>
-    <path d="M17 8 19 21M31 8 29 21" stroke="#AC6925" stroke-width="3" stroke-linecap="round"/>
-    <rect x="0" y="28" width="48" height="7" rx="3" fill="#FFDC87"/>
-  </g>
-  <text x="101" y="61" font-size="32" font-weight="700">安全帽检测与异步复核</text>
-  <path class="frame" d="M823 49H879"/>
-  <text class="body" x="896" y="56">逐帧检测</text>
-  <path class="event" d="M1045 49H1100"/>
-  <text class="body" x="1117" y="56">按事件复核</text>
-  <path d="M36 88H1244" stroke="#30465A"/>
-
-  <!-- Camera -->
-  <g transform="translate(31 159)">
-    <path d="M23 68H6V139H23Z" fill="#7A9BB2"/>
-    <path d="M23 118H62L93 71" stroke="#86A8C2" fill="none" stroke-width="17" stroke-linejoin="round"/>
-    <path d="M23 111H59L89 68" stroke="#D8E9F4" fill="none" stroke-width="5" stroke-linejoin="round"/>
-    <circle cx="87" cy="79" r="14" fill="#365B75" stroke="#ABCCDF" stroke-width="5"/>
-    <g transform="rotate(15 99 52)">
-      <rect x="28" y="17" width="135" height="68" rx="16" fill="url(#device)"/>
-      <rect x="34" y="27" width="120" height="4" fill="#FCFFFF" opacity=".7"/>
-      <rect x="118" y="18" width="56" height="68" rx="17" fill="#30495F" stroke="#BBD7E8" stroke-width="4"/>
-      <ellipse cx="147" cy="52" rx="20" ry="26" fill="#0B192A"/>
-      <ellipse cx="147" cy="52" rx="14" ry="18" fill="url(#glass)" stroke="#61E4CF" stroke-width="2.5"/>
-      <ellipse cx="144" cy="46" rx="4" ry="5" fill="#C3F6FF"/>
-      <path d="M16 23 28 7H185L180 21Z" fill="#D6EAF7"/>
-      <path d="M57 58H87M57 66H87" stroke="#66869F" stroke-width="3"/>
-    </g>
-  </g>
-  <g text-anchor="middle">
-    <text class="name" x="127" y="341">PoE 摄像头</text>
-    <text class="body" x="127" y="375">RTSP · H.264</text>
-  </g>
-  <path class="frame" d="M217 251H269"/>
-
-  <!-- RK3588 frame path -->
-  <rect x="276" y="115" width="664" height="297" rx="20" fill="#102C38" stroke="#30736F" stroke-width="2"/>
-  <g class="icon" transform="translate(302 141)">
-    <rect x="3" y="3" width="28" height="28" rx="4"/>
-    <rect x="10" y="10" width="14" height="14" rx="2"/>
-    <path d="M11 0V3M23 0V3M11 31V34M23 31V34M0 11H3M0 23H3M31 11H34M31 23H34"/>
-  </g>
-  <text class="heading" x="350" y="168">RK3588 板端检测</text>
-  <text class="body teal" text-anchor="end" x="915" y="167">C++17  /  RKNN</text>
-  <rect x="299" y="198" width="277" height="190" rx="13" fill="#153B46"/>
-  <rect x="640" y="198" width="277" height="190" rx="13" fill="#153B46"/>
-  <path class="frame" d="M582 251H632"/>
-  <g class="icon" transform="translate(322 228)">
-    <path d="M1 10V1H10M22 1H31V10M31 22V31H22M10 31H1V22"/>
-    <path d="M7 19Q7 10 16 10Q25 10 25 19M6 20H26M16 9V14"/>
-  </g>
-  <text class="name" x="367" y="254">YOLOv8n 初筛</text>
-  <text class="body" x="322" y="300">640 × 640 · INT8</text>
-  <text class="body" x="322" y="336">NPU 推理与定点解码</text>
-  <text class="small teal" x="322" y="369">输出头部位置与类别</text>
-  <g class="icon" transform="translate(663 228)">
-    <rect x="1" y="1" width="22" height="22" rx="4"/>
-    <path d="M29 10H32V32H10V29"/><circle cx="12" cy="12" r="4"/>
-  </g>
-  <text class="name" x="707" y="254">跟踪与去重</text>
-  <text class="body" x="663" y="300">连续帧确认</text>
-  <text class="body" x="663" y="336">轨迹冷却与区域抑制</text>
-  <text class="small teal" x="663" y="369">合并重复告警</text>
-  <path class="frame" d="M941 251H994"/>
-
-  <!-- Event path -->
-  <path class="event" d="M779 413V479"/>
-  <text class="small amber" x="798" y="454">疑似违规</text>
-  <rect x="620" y="486" width="320" height="154" rx="18" fill="#2B2828" stroke="#906239" stroke-width="2"/>
-  <g class="icon warm" transform="translate(644 509)">
-    <rect x="1" y="2" width="34" height="10" rx="3"/>
-    <rect x="1" y="19" width="34" height="10" rx="3"/>
-    <path d="M8 7H11M8 24H11"/>
-  </g>
-  <text class="name" x="694" y="534">板端异步队列</text>
-  <text class="body" x="644" y="579">选取清晰帧，按需裁剪</text>
-  <text class="body" x="644" y="613">JPEG · 最长边 640 px</text>
-  <path class="event" d="M619 564H513"/>
-  <text class="small amber" x="564" y="548" text-anchor="middle">HTTP</text>
-
-  <!-- KS20 accelerator -->
-  <rect x="36" y="486" width="470" height="154" rx="18" fill="#2B2828" stroke="#906239" stroke-width="2"/>
-  <g transform="translate(56 521)">
-    <path d="M0 0H10V90H16M10 12H114V78H10Z" fill="#3C3934" stroke="#FFD186" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M18 79V85H44V79M50 79V85H98V79" stroke="#FFBD60" stroke-width="3" fill="none"/>
-    <g transform="translate(48 45)" fill="#9F733D">
-      <circle r="25" fill="#191E25" stroke="#FFBD60" stroke-width="2"/>
-      <path d="M0 -5Q-14 -12 -5 -20Q7 -22 5 -6M5 0Q12 -14 20 -5Q22 7 6 5M0 5Q14 12 5 20Q-7 22 -5 6M-5 0Q-12 14 -20 5Q-22 -7 -6 -5"/>
-      <circle r="5" fill="#FFCB7D"/>
-    </g>
-    <path d="M85 25V65M93 25V65M101 25V65" stroke="#BC915F" stroke-width="3"/>
-  </g>
-  <text class="name" x="192" y="534">登临 KS20 · 多模态复核</text>
-  <text class="body" x="192" y="579">Qwen3.5-35B-A3B</text>
-  <text class="body" x="192" y="613">GPTQ-Int4 · vLLM</text>
-  <path class="event" d="M271 641V668Q271 687 290 687H948Q970 687 970 665V580Q970 564 986 564H994"/>
-  <rect x="402" y="663" width="422" height="47" rx="14" fill="#0D192A"/>
-  <text class="body amber" text-anchor="middle" x="613" y="694">返回 JSON，板端按轨迹 ID 更新状态</text>
-
-  <!-- Board-hosted Web view -->
-  <rect x="1001" y="115" width="243" height="571" rx="20" fill="#15293E" stroke="#3C576E" stroke-width="2"/>
-  <text class="name" x="1122" y="164" text-anchor="middle">板端 Web 看板</text>
-  <g transform="translate(1020 188)">
-    <g clip-path="url(#screen)">
-      <rect width="204" height="124" fill="#29475C"/>
-      <path d="M0 81H31V34H60V78H99V50H140V12H182V60H204V124H0Z" fill="#365C70"/>
-      <path d="M0 82H204M0 97H204M0 112H204M12 79V124M92 79V124M173 79V124M154 7V76M167 7V76M120 30H204M120 39H204" stroke="#628397" stroke-width="2"/>
-      <path d="M0 125Q5 84 53 85Q99 85 105 125M106 125Q117 88 153 88Q190 88 204 125" fill="#89AEC0"/>
-      <path d="M23 92 42 126M80 92 64 126M132 92 146 126M177 92 165 126" stroke="#FFE197" stroke-width="8"/>
-      <ellipse cx="53" cy="65" rx="20" ry="23" fill="#D6E6EE"/>
-      <path d="M28 57Q29 33 53 33Q77 33 78 57Z" fill="#FFBB50"/>
-      <path d="M26 58H80M53 34V44" stroke="#FFD680" stroke-width="6" stroke-linecap="round"/>
-      <ellipse cx="153" cy="67" rx="19" ry="22" fill="#D6E6EE"/>
-      <path d="M133 68Q126 40 153 40Q180 40 173 68L165 56Q148 64 140 56Z" fill="#18293E"/>
-      <rect x="20" y="24" width="68" height="70" fill="none" stroke="#62F0D2" stroke-width="2.6"/>
-      <rect x="123" y="29" width="61" height="65" fill="none" stroke="#FF967F" stroke-width="2.6"/>
-    </g>
-  </g>
-  <g text-anchor="middle">
-    <text class="body" x="1122" y="353">实时画面与检测框</text>
-    <text class="small" x="1122" y="385">帧率 · 时延 · 告警统计</text>
-    <path d="M1021 415H1224" stroke="#405A71"/>
-    <text class="name" x="1122" y="462">复核结果</text>
-    <text class="body" x="1122" y="548">保存图片与记录</text>
-    <text class="body" x="1122" y="641">抑制本次告警</text>
-  </g>
-  <g class="icon warm" transform="translate(1055 492)">
-    <path d="M13 0 26 23H0Z"/><path d="M13 8V13M13 18V18.5"/>
-  </g>
-  <text class="body amber" x="1094" y="512" font-weight="700">确认违规</text>
-  <g class="icon" transform="translate(1055 583)">
-    <circle cx="13" cy="13" r="12"/><path d="M7 13 11 17 19 9"/>
-  </g>
-  <text class="body teal" x="1094" y="605" font-weight="700">判定合规</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1131" height="555" viewBox="0 0 1131.48 555.24" role="img" aria-labelledby="title desc">
+<title id="title">安全帽检测与异步复核流程</title>
+<desc id="desc">RK3588 对 RTSP 视频逐帧检测并跟踪目标，实时更新 Web 预览。疑似未戴帽的目标经连续帧确认、轨迹冷却和区域抑制后，按需裁剪并异步送至登临 KS20，由 Qwen3.5 复核。板端按轨迹 ID 更新状态，只保存确认违规事件的图片和 JSON 记录。</desc>
+<style>text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif; }</style>
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(-4.76 496)">
+<polygon fill="#ffffff" stroke="none" points="4.76,59.24 4.76,-496 1136.24,-496 1136.24,59.24 4.76,59.24"/>
+<g id="edge1" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M215.3,-442C240.98,-442 269.38,-442 296.58,-442"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="305.27,-442 296.37,-446.01 302.9,-442.35 296.37,-442.35 296.37,-442 296.37,-441.65 302.9,-441.65 296.37,-438 305.27,-442"/>
+</g>
+<g id="edge2" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M528.47,-442C555.9,-442 585.31,-442 612.78,-442"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="621.53,-442 612.63,-446.01 619.16,-442.35 612.63,-442.35 612.63,-442 612.63,-441.65 619.16,-441.65 612.63,-438 621.53,-442"/>
+</g>
+<g id="edge3" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M824.49,-442C850.44,-442 878.53,-442 904.99,-442"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="913.75,-442 904.85,-446.01 911.37,-442.35 904.85,-442.35 904.85,-442 904.85,-441.65 911.37,-441.65 904.85,-438 913.75,-442"/>
+</g>
+<g id="edge4" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M724,-408.04C724,-390.18 724,-367.66 724,-346.5"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="724,-337.66 728.01,-346.56 724.35,-340.04 724.35,-346.56 724,-346.56 723.65,-346.56 723.65,-340.04 720,-346.56 724,-337.66"/>
+</g>
+<g id="edge7" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M863.59,-280C880.91,-280 898.35,-280 914.93,-280"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="923.63,-280 914.73,-284.01 921.25,-280.35 914.73,-280.35 914.73,-280 914.73,-279.65 921.25,-279.65 914.72,-276 923.63,-280"/>
+</g>
+<g id="edge5" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M584.43,-280C569.34,-280 554.07,-280 539.22,-280"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="530.56,-280 539.46,-276 532.93,-279.65 539.46,-279.65 539.46,-280 539.46,-280.35 532.93,-280.35 539.46,-284.01 530.56,-280"/>
+</g>
+<g id="edge6" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M307.65,-280C284.15,-280 259.34,-280 235.83,-280"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="227.2,-280 236.1,-276 229.58,-279.65 236.1,-279.65 236.1,-280 236.1,-280.35 229.58,-280.35 236.1,-284.01 227.2,-280"/>
+</g>
+<g id="edge8" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M125,-246.04C125,-221.93 125,-189.31 125,-163.03"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="125,-154.27 129.01,-163.17 125.35,-156.64 125.35,-163.17 125,-163.17 124.65,-163.17 124.65,-156.64 121,-163.17 125,-154.27"/>
+</g>
+<g id="edge9" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M225.42,-118C244.15,-118 264,-118 283.56,-118"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="292.32,-118 283.42,-122.01 289.94,-118.35 283.42,-118.35 283.42,-118 283.42,-117.65 289.94,-117.65 283.42,-114 292.32,-118"/>
+</g>
+<g id="edge10" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M541.58,-118C561.45,-118 582.02,-118 601.85,-118"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="610.72,-118 601.82,-122.01 608.34,-118.35 601.82,-118.35 601.82,-118 601.82,-117.65 608.34,-117.65 601.82,-114 610.72,-118"/>
+</g>
+<g id="edge12" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M418,-62.54C418,-50.99 418,-39.04 418,-28.22"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="418,-19.48 422.01,-28.38 418.35,-21.86 418.35,-28.38 418,-28.38 417.65,-28.38 417.65,-21.86 414,-28.38 418,-19.48"/>
+</g>
+<g id="edge11" class="edge">
+<path fill="none" stroke="#536579" stroke-width="1.7" d="M835.23,-118C858.04,-118 882.07,-118 904.88,-118"/>
+<polygon fill="#536579" stroke="#536579" stroke-width="1.7" points="913.55,-118 904.65,-122.01 911.17,-118.35 904.65,-118.35 904.65,-118 904.65,-117.65 911.17,-117.65 904.65,-114 913.55,-118"/>
+</g>
+<g id="node1" class="node">
+<ellipse fill="#ffffff" stroke="#536579" stroke-width="1.6" cx="125" cy="-442" rx="90" ry="33.84"/>
+<text text-anchor="middle" x="125" y="-436.3" font-size="21" fill="#182635">RTSP 视频流</text>
+</g>
+<g id="node2" class="node">
+<polygon fill="#ffffff" stroke="#536579" stroke-width="1.6" points="528.16,-475.84 307.84,-475.84 307.84,-408.16 528.16,-408.16 528.16,-475.84"/>
+<text text-anchor="middle" x="418" y="-450.55" font-size="21" fill="#182635">RK3588 目标检测</text>
+<text text-anchor="middle" x="418" y="-422.05" font-size="21" fill="#182635">YOLOv8n INT8</text>
+</g>
+<g id="node3" class="node">
+<polygon fill="#ffffff" stroke="#536579" stroke-width="1.6" points="824.08,-475.84 623.92,-475.84 623.92,-408.16 824.08,-408.16 824.08,-475.84"/>
+<text text-anchor="middle" x="724" y="-436.3" font-size="21" fill="#182635">多目标跟踪</text>
+</g>
+<g id="node4" class="node">
+<polygon fill="#f1f6fb" stroke="#40678c" stroke-width="1.6" points="1116.08,-475.84 915.92,-475.84 915.92,-408.16 1116.08,-408.16 1116.08,-475.84"/>
+<text text-anchor="middle" x="1016" y="-436.3" font-size="21" fill="#182635">Web 实时预览</text>
+</g>
+<g id="node5" class="node">
+<polygon fill="#f1f6fb" stroke="#40678c" stroke-width="1.6" points="724,-335.08 585.76,-280 724,-224.92 862.24,-280 724,-335.08"/>
+<text text-anchor="middle" x="724" y="-274.3" font-size="21" fill="#182635">通过三级去重？</text>
+</g>
+<g id="node6" class="node">
+<ellipse fill="#ffffff" stroke="#536579" stroke-width="1.6" cx="1016" cy="-280" rx="90" ry="33.84"/>
+<text text-anchor="middle" x="1016" y="-274.3" font-size="21" fill="#182635">跳过送检</text>
+</g>
+<g id="node7" class="node">
+<polygon fill="#ffffff" stroke="#536579" stroke-width="1.6" points="528.16,-313.84 307.84,-313.84 307.84,-246.16 528.16,-246.16 528.16,-313.84"/>
+<text text-anchor="middle" x="418" y="-288.55" font-size="21" fill="#182635">按需裁剪</text>
+<text text-anchor="middle" x="418" y="-260.05" font-size="21" fill="#182635">加入异步队列</text>
+</g>
+<g id="node8" class="node">
+<polygon fill="#ffffff" stroke="#536579" stroke-width="1.6" points="225.08,-313.84 24.92,-313.84 24.92,-246.16 225.08,-246.16 225.08,-313.84"/>
+<text text-anchor="middle" x="125" y="-288.55" font-size="21" fill="#182635">登临 KS20</text>
+<text text-anchor="middle" x="125" y="-260.05" font-size="21" fill="#182635">Qwen3.5 复核</text>
+</g>
+<g id="node9" class="node">
+<polygon fill="#ffffff" stroke="#536579" stroke-width="1.6" points="225.08,-151.84 24.92,-151.84 24.92,-84.16 225.08,-84.16 225.08,-151.84"/>
+<text text-anchor="middle" x="125" y="-126.55" font-size="21" fill="#182635">按轨迹 ID</text>
+<text text-anchor="middle" x="125" y="-98.05" font-size="21" fill="#182635">更新复核状态</text>
+</g>
+<g id="node10" class="node">
+<polygon fill="#f1f6fb" stroke="#40678c" stroke-width="1.6" points="418,-173.08 295.6,-118 418,-62.92 540.4,-118 418,-173.08"/>
+<text text-anchor="middle" x="418" y="-112.3" font-size="21" fill="#182635">确认违规？</text>
+</g>
+<g id="node11" class="node">
+<polygon fill="#ffffff" stroke="#536579" stroke-width="1.6" points="834.88,-151.84 613.12,-151.84 613.12,-84.16 834.88,-84.16 834.88,-151.84"/>
+<text text-anchor="middle" x="724" y="-112.3" font-size="21" fill="#182635">保存图片和 JSON</text>
+</g>
+<g id="node12" class="node">
+<polygon fill="#f1f6fb" stroke="#40678c" stroke-width="1.6" points="1116.08,-151.84 915.92,-151.84 915.92,-84.16 1116.08,-84.16 1116.08,-151.84"/>
+<text text-anchor="middle" x="1016" y="-112.3" font-size="21" fill="#182635">Web 违规记录</text>
+</g>
+<g id="node13" class="node">
+<ellipse fill="#ffffff" stroke="#536579" stroke-width="1.6" cx="418" cy="11" rx="90" ry="28.08"/>
+<text text-anchor="middle" x="418" y="16.7" font-size="21" fill="#182635">不触发告警</text>
+</g>
+<g id="node14" class="node">
+<text text-anchor="middle" x="784" y="-366.27" font-size="18" fill="#344e68">疑似未戴帽</text>
+</g>
+<g id="node15" class="node">
+<text text-anchor="middle" x="557" y="-296.27" font-size="18" fill="#344e68">是</text>
+</g>
+<g id="node16" class="node">
+<text text-anchor="middle" x="895" y="-296.27" font-size="18" fill="#344e68">否</text>
+</g>
+<g id="node17" class="node">
+<text text-anchor="middle" x="266" y="-296.27" font-size="18" fill="#344e68">HTTP</text>
+</g>
+<g id="node18" class="node">
+<text text-anchor="middle" x="161" y="-204.28" font-size="18" fill="#344e68">JSON</text>
+</g>
+<g id="node19" class="node">
+<text text-anchor="middle" x="577" y="-134.28" font-size="18" fill="#344e68">是</text>
+</g>
+<g id="node20" class="node">
+<text text-anchor="middle" x="440" y="-35.27" font-size="18" fill="#344e68">否</text>
+</g>
+</g>
 </svg>
